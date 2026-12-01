@@ -253,6 +253,8 @@ let curGroup=GROUPS[0], refundUnlocked=false, slipMode='table', lineMode='pay';
 
 function flag(ok,msg){const el=document.getElementById('cloudFlag');el.textContent=ok?'● ออนไลน์':'⚠ '+msg;el.className='online-flag'+(ok?'':' err');}
 async function q(p){const {data,error}=await p;if(error){console.error(error);flag(false,'บันทึกไม่สำเร็จ');toast('⚠ ผิดพลาด: '+error.message);throw error;}flag(true);return data;}
+// 1 ธ.ค. 69: Supabase ส่งได้ครั้งละ 1,000 แถว → ดึงทีละหน้าจนครบ (ใบเสร็จเกิน 1,000 ใบแล้ว ทำให้โบนัสชวนเรียนไม่เห็นใบใหม่)
+async function qAll(mk){let out=[],from=0;for(let g=0;g<200;g++){const d=await q(mk().range(from,from+999));out=out.concat(d||[]);if(!d||d.length<1000)break;from+=1000;}return out;}
 
 // คอลัมน์เริ่มต้น (carry=true จะถูกคัดลอกไปเดือนใหม่, chk/อื่นๆ เริ่ม 0 ใหม่ทุกเดือน)
 function defaultCols(){return [
@@ -283,7 +285,7 @@ async function loadAll(){
   COLS=CONFIG.cols||{};GROUPS.forEach(g=>{if(!COLS[g])COLS[g]=defaultCols();
     if(!COLS[g].find(c=>c.key==='deposit'))COLS[g].splice(Math.min(4,COLS[g].length),0,{key:'deposit',name:'หักมัดจำ',type:'deduct',src:'fin',locked:true});
     if(!COLS[g].find(c=>c.key==='absentDays')){const li=COLS[g].findIndex(c=>c.key==='leaveDays');COLS[g].splice(li>=0?li+1:COLS[g].length,0,{key:'absentDays',name:'ขาด',type:'deduct',src:'chk',special:'absent'});}});
-  const em=await q(sb.from('payroll_entries').select('month'));
+  const em=await qAll(()=>sb.from('payroll_entries').select('month').order('id'));
   MONTHS=[...new Set(em.map(r=>r.month))].sort();
   if(!MONTHS.includes(MONTH)&&MONTHS.length) MONTH=MONTHS[MONTHS.length-1];
   await loadMonth(MONTH);
@@ -337,11 +339,12 @@ async function autoImportBonus(){
       .filter(o=>REF_T_NUMS.includes(o.m)&&((o.y-543)*100+o.m)>=202611)   // ไม่เก็บค่าเทอม ต.ค./เม.ย. · นับตั้งแต่ พ.ย. 2569
       .map(o=>({...o,name:REF_T_MONTHS[REF_T_NUMS.indexOf(o.m)],end:new Date(o.y-543,o.m,0,23,59,59)}));
     if(!srcs.length)return;
-    const [studs,txs,prevEnt]=await Promise.all([
-      q(sb.from('students').select('id,referrer_name,deleted')),
-      q(sb.from('transactions').select('student_id,date,items,voided_at')),
+    const [studs,prevEnt]=await Promise.all([
+      qAll(()=>sb.from('students').select('id,referrer_name,deleted').order('id')),
       q(sb.from('payroll_entries').select('staff_id,items').eq('month',prevKey))
     ]);
+    const refIds=studs.filter(s=>!s.deleted&&(s.referrer_name||'').trim()).map(s=>s.id);
+    const txs=refIds.length?await qAll(()=>sb.from('transactions').select('id,student_id,date,items,voided_at').in('student_id',refIds).order('id')):[];
     const prevPaid={};(prevEnt||[]).forEach(r=>{prevPaid[r.staff_id]=new Set((r.items&&r.items.bonusRefKids)||[]);});
     const staffByName={};STAFF.forEach(s=>{if(!s.resigned)staffByName[(s.n||'').trim()]=s;});
     const kids={}; // staff_id -> ['studentId|เดือน']
@@ -392,7 +395,7 @@ async function _openMonth(){
   let prevEnt={};
   if(prev){(await q(sb.from('payroll_entries').select('*').eq('month',prev))).forEach(r=>prevEnt[r.staff_id]=r);}
   // ยอดมัดจำที่หักไปแล้วทุกเดือน (ใช้คิดยอดหักอัตโนมัติ)
-  const depSum={};(await q(sb.from('payroll_entries').select('staff_id,items'))).forEach(r=>{depSum[r.staff_id]=(depSum[r.staff_id]||0)+Number((r.items||{}).deposit||0);});
+  const depSum={};(await qAll(()=>sb.from('payroll_entries').select('staff_id,items').order('id'))).forEach(r=>{depSum[r.staff_id]=(depSum[r.staff_id]||0)+Number((r.items||{}).deposit||0);});
   const active=STAFF.filter(s=>!s.resigned);
   const rows=active.map(s=>{
     const pe=prevEnt[s.id];const items={};
@@ -533,7 +536,7 @@ async function saveCols(){await saveConfig('cols',COLS);}
 
 // ---------- Backup ----------
 async function exportBackup(){
-  const [e1,e2]=await Promise.all([q(sb.from('payroll_entries').select('*')),q(sb.from('payroll_refunds').select('*'))]);
+  const [e1,e2]=await Promise.all([qAll(()=>sb.from('payroll_entries').select('*').order('id')),qAll(()=>sb.from('payroll_refunds').select('*').order('id'))]);
   const blob=new Blob([JSON.stringify({exported:new Date().toISOString(),staff:STAFF,entries:e1,refunds:e2,config:CONFIG},null,1)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
   a.download='backup_เงินเดือนวิภาวี_'+MONTH+'_'+Date.now()+'.json';a.click();
@@ -981,7 +984,7 @@ function ayOf(month){const p=String(month).split('-').map(Number);const gy=p[0],
 function evalAYs(){return [...new Set((EVAL_ROWS||[]).filter(r=>EVAL_TL[Number(String(r.month).split('-')[1])]).map(r=>ayOf(r.month)))].sort((a,b)=>a-b);}
 async function renderEval(){
   document.getElementById('content').innerHTML=`<div class="panel">กำลังโหลดข้อมูล…</div>`;
-  if(!EVAL_ROWS){try{EVAL_ROWS=await q(sb.from('payroll_entries').select('month,staff_id,items'));}catch(e){EVAL_ROWS=[];}}
+  if(!EVAL_ROWS){try{EVAL_ROWS=await qAll(()=>sb.from('payroll_entries').select('month,staff_id,items').order('id'));}catch(e){EVAL_ROWS=[];}}
   const ays=evalAYs();
   if(!ays.length){document.getElementById('content').innerHTML=`<div class="panel">ยังไม่มีข้อมูลลา/ขาด/มาสายในระบบ</div>`;return;}
   if(evalAY==null||!ays.includes(evalAY))evalAY=ays[ays.length-1];
@@ -1136,7 +1139,7 @@ async function restoreStaff(id){const s=STAFF.find(x=>x.id==id);
   await loadAll();renderStaff();toast('กู้คืน '+s.n+' กลับมาทำงานแล้ว');}
 
 // ===== เงินมัดจำ =====
-async function _depSums(){const rows=await q(sb.from('payroll_entries').select('staff_id,items,month'));
+async function _depSums(){const rows=await qAll(()=>sb.from('payroll_entries').select('staff_id,items,month').order('id'));
   const m={};rows.forEach(r=>{const v=Number((r.items||{}).deposit||0);if(v>0){if(!m[r.staff_id])m[r.staff_id]={sum:0,ms:[]};m[r.staff_id].sum+=v;m[r.staff_id].ms.push(monthLabel(r.month)+': ฿'+f(v));}});return m;}
 function renderDeposit(){document.getElementById('content').innerHTML='<div class="panel">⏳ กำลังโหลดข้อมูลเงินมัดจำ…</div>';_renderDeposit();}
 let depMode='manage';

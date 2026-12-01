@@ -323,38 +323,47 @@ async function autoImportAttendance(){
   }catch(err){console.error(err);}
 }
 // ดึงโบนัสเพื่อนบ้านชวนเรียนจากระบบค่าเทอมอัตโนมัติ · 100 บาท/น้องที่ครูชวน & จ่ายค่าเทอมตรงเดือน · เริ่ม พ.ย.2569
+// 1 ธ.ค. 69 (ครูแนท): จ่ายในสลิป "เดือนเดียวกัน" ที่น้องจ่ายตรงเดือน (เดิมเลื่อนไปเดือนถัดไป)
+//  + น้องที่จ่ายตรงเดือนก่อนหน้า แต่จ่ายหลังทำเงินเดือนเดือนนั้นไปแล้ว (ไม่อยู่ใน bonusRefKids ของเดือนก่อน) → ยกมาจ่ายเดือนนี้ ไม่ตกหล่น ไม่ซ้ำ
+// items.bonusRefKids = ['studentId|เดือนค่าเทอม', ...] ที่จ่ายโบนัสในสลิปนี้แล้ว
+const REF_T_MONTHS=['พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','พ.ย.','ธ.ค.','ม.ค.','ก.พ.','มี.ค.'], REF_T_NUMS=[5,6,7,8,9,11,12,1,2,3];
 async function autoImportBonus(){
   if(!hasMonth()||isClosed())return;
   try{
     const [by,bm]=MONTH.split('-').map(Number);
-    // โบนัสของ "เดือนก่อนหน้า" มาเข้าสลิปเดือนนี้ (คำนวณหลังเดือนก่อนปิด — กันเคสเด็กจ่ายค่าเทอมหลังวันจ่ายเงินเดือน)
     let pby=by,pbm=bm-1;if(pbm===0){pbm=12;pby=by-1;}
-    const gy=pby-543;
-    if(gy*100+pbm<202611)return; // นับสิทธิ์ตั้งแต่เด็กจ่ายตรงเดือน พ.ย. 2569 → โบนัสแรกเข้าสลิป ธ.ค.
-    const T_MONTHS=['พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','พ.ย.','ธ.ค.','ม.ค.','ก.พ.','มี.ค.'];
-    const T_NUMS=[5,6,7,8,9,11,12,1,2,3];
-    const idx=T_NUMS.indexOf(pbm);if(idx<0)return; // เดือนก่อนไม่เก็บค่าเทอม (ต.ค./เม.ย.) → สลิปนี้ไม่มีโบนัส
-    const mName=T_MONTHS[idx];const endMonth=new Date(gy,pbm,0,23,59,59);
-    const [studs,txs]=await Promise.all([
+    const prevKey=pby+'-'+String(pbm).padStart(2,'0');
+    const srcs=[{y:pby,m:pbm,prev:true},{y:by,m:bm,prev:false}]
+      .filter(o=>REF_T_NUMS.includes(o.m)&&((o.y-543)*100+o.m)>=202611)   // ไม่เก็บค่าเทอม ต.ค./เม.ย. · นับตั้งแต่ พ.ย. 2569
+      .map(o=>({...o,name:REF_T_MONTHS[REF_T_NUMS.indexOf(o.m)],end:new Date(o.y-543,o.m,0,23,59,59)}));
+    if(!srcs.length)return;
+    const [studs,txs,prevEnt]=await Promise.all([
       q(sb.from('students').select('id,referrer_name,deleted')),
-      q(sb.from('transactions').select('student_id,date,items,voided_at'))
+      q(sb.from('transactions').select('student_id,date,items,voided_at')),
+      q(sb.from('payroll_entries').select('staff_id,items').eq('month',prevKey))
     ]);
+    const prevPaid={};(prevEnt||[]).forEach(r=>{prevPaid[r.staff_id]=new Set((r.items&&r.items.bonusRefKids)||[]);});
     const staffByName={};STAFF.forEach(s=>{if(!s.resigned)staffByName[(s.n||'').trim()]=s;});
-    const cnt={}; // staff_id -> จำนวนน้องที่จ่ายตรงเดือน
+    const kids={}; // staff_id -> ['studentId|เดือน']
     studs.filter(s=>!s.deleted).forEach(st=>{
       const rn=(st.referrer_name||'').trim();if(!rn)return;
       const staff=staffByName[rn];if(!staff)return; // ผู้แนะนำไม่ใช่ครูในระบบ → ข้าม (ผปค.)
-      const ontime=txs.some(t=>t.student_id==st.id&&!t.voided_at&&new Date(t.date)<=endMonth&&
-        (t.items||[]).some(it=>it.label&&it.label.startsWith('ค่าเทอม')&&(it.monthsList||[]).includes(mName)));
-      if(ontime)cnt[staff.id]=(cnt[staff.id]||0)+1;
+      srcs.forEach(src=>{
+        const key=st.id+'|'+src.name;
+        if(src.prev&&prevPaid[staff.id]&&prevPaid[staff.id].has(key))return; // จ่ายในสลิปเดือนก่อนแล้ว
+        const ontime=txs.some(t=>t.student_id==st.id&&!t.voided_at&&new Date(t.date)<=src.end&&
+          (t.items||[]).some(it=>it.label&&it.label.startsWith('ค่าเทอม')&&(it.monthsList||[]).includes(src.name)));
+        if(ontime)(kids[staff.id]=kids[staff.id]||[]).push(key);
+      });
     });
     const ups=[];let changed=0;
-    Object.keys(ENTRIES).forEach(sid=>{const e=ENTRIES[sid];const want=(cnt[sid]||0)*100;
+    Object.keys(ENTRIES).forEach(sid=>{const e=ENTRIES[sid];const list=(kids[sid]||[]).slice().sort();const want=list.length*100;
       const prevRef=Number(e.items.bonusRef||0);        // โบนัสชวนเรียนที่เคยเติมอัตโนมัติรอบก่อน
       const manual=Number(e.items.bonus||0)-prevRef;    // ส่วนที่ครูกรอกมือ (โบนัสพิเศษ) — ต้องไม่หาย
       const newBonus=manual+want;                        // กรอกมือ + ชวนเรียนรอบนี้ (บวกเพิ่ม ไม่เขียนทับ)
-      if(Number(e.items.bonus||0)!==newBonus||prevRef!==want){
-        e.items.bonus=newBonus;e.items.bonusRef=want;changed++;const s=STAFF.find(x=>x.id==sid);
+      const oldList=JSON.stringify((e.items.bonusRefKids||[]).slice().sort());
+      if(Number(e.items.bonus||0)!==newBonus||prevRef!==want||oldList!==JSON.stringify(list)){
+        e.items.bonus=newBonus;e.items.bonusRef=want;if(list.length)e.items.bonusRefKids=list;else delete e.items.bonusRefKids;changed++;const s=STAFF.find(x=>x.id==sid);
         ups.push({month:MONTH,staff_id:+sid,pay_group:e.g,base_salary:Number(e.items.base||0),items:e.items,net:s?net(s):Number(e.net||0),note:e.note||''});}});
     if(ups.length){await q(sb.from('payroll_entries').upsert(ups,{onConflict:'month,staff_id'}));
       toast('🤝 อัปเดตโบนัสชวนเรียนอัตโนมัติ '+changed+' รายการ ✓');}
@@ -898,8 +907,10 @@ function renderLine(){
   document.getElementById('content').innerHTML=h;drawLine();
 }
 function setLineMode(m){lineMode=m;renderLine();}
-// เดือน "ต้นทาง" ของโบนัสชวนเรียนในสลิปเดือนนี้ (= เดือนก่อนหน้า ที่น้องจ่ายค่าเทอม)
-function bonusSrcMonthName(){
+// เดือนค่าเทอมที่ทำให้ได้โบนัสชวนเรียนในสลิปนี้ (1 ธ.ค. 69: อ่านจาก bonusRefKids · ข้อมูลเก่าใช้เดือนก่อนหน้า)
+function bonusSrcMonthName(it){
+  const ks=(it&&it.bonusRefKids)||[];
+  if(ks.length)return [...new Set(ks.map(k=>String(k).split('|')[1]))].join(', ');
   const [by,bm]=MONTH.split('-').map(Number);
   let pbm=bm-1;if(pbm===0)pbm=12;
   const T_MONTHS=['พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','พ.ย.','ธ.ค.','ม.ค.','ก.พ.','มี.ค.'];
@@ -933,11 +944,11 @@ function drawLine(){const s=STAFF.find(x=>x.id==+document.getElementById('lineSe
       msg += `\n\n🧾 รายการหักอื่นๆ เดือนนี้\n` + lines.join('\n');
       if(!why) otherWarn = `<div class="tip" style="margin-bottom:10px">⚠ ${esc(s.n)} ถูกหักอื่นๆ แต่ยังไม่ได้พิมพ์ว่าหักค่าอะไร · ไปพิมพ์ที่หน้า <b>กรอกเงินเดือน</b> (กล่องล่างสุด) ก่อนส่งนะคะ</div>`;
     }
-    // 🤝 โบนัสเพื่อนบ้านชวนเรียน (ถ้ามี) — มาจากน้องที่ครูแนะนำ จ่ายค่าเทอมตรงเดือนก่อนหน้า
+    // 🤝 โบนัสเพื่อนบ้านชวนเรียน (ถ้ามี) — มาจากน้องที่ครูแนะนำ จ่ายค่าเทอมตรงเดือน (เดือนนี้ หรือยกมาจากเดือนก่อน)
     const refB = Number(it.bonusRef||0);
     if(refB > 0){
       const nKid = Math.round(refB/100);
-      const src = bonusSrcMonthName();
+      const src = bonusSrcMonthName(it);
       msg += `\n\n🤝 โบนัสเพื่อนบ้านชวนเรียน +฿${f(refB)}\n• น้องที่ครูแนะนำ ${nKid} คน จ่ายค่าเทอม${src?'เดือน '+src:''} ตรงเวลา\n(รวมอยู่ในเงินเดือนเดือนนี้แล้วค่ะ)\nขอบคุณที่ช่วยแนะนำน้องมาเรียนนะคะ 🙏`;
     }
     if(r>0) msg += `\n\n🔸 เดือนนี้มียอดต้องโอนคืน ฿${f(r)}\nโอนเข้า: ${A.bank} ${A.no} (${A.name})\nโอนแล้วส่งสลิปให้ฝ่ายการเงินทาง LINE ได้เลยค่ะ`;

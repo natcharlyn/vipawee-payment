@@ -5906,12 +5906,20 @@ function renderReferral(){
       } else if(prevKey < START || !prevName){
         tstatus = '<span class="b b-info">รอประเมินเดือนแรก</span>';
       } else {
-        const endPrevT = new Date(prev.getFullYear(), prev.getMonth()+1, 0, 23, 59, 59);
-        const ontimeT = activeTX().some(t => t.studentId === s.id && new Date(t.date) <= endPrevT &&
-          t.items.some(it => it.label && it.label.startsWith('ค่าเทอม') && (it.monthsList||[]).includes(prevName)));
+        // 1 ธ.ค. 69: ระบบเงินเดือนจ่ายโบนัสครู "เดือนเดียวกัน" → ดูเดือนปัจจุบัน (ต.ค./เม.ย. ไม่เก็บค่าเทอม → ดูเดือนก่อน)
+        const curName = MONTHS[MONTH_NUMS.indexOf(now.getMonth()+1)] || '';
+        const evName = curName || prevName;
+        const evEnd = curName ? new Date(now.getFullYear(), now.getMonth()+1, 0, 23, 59, 59) : new Date(prev.getFullYear(), prev.getMonth()+1, 0, 23, 59, 59);
+        const ontimeT = activeTX().some(t => t.studentId === s.id && new Date(t.date) <= evEnd &&
+          t.items.some(it => it.label && it.label.startsWith('ค่าเทอม') && (it.monthsList||[]).includes(evName)));
+        const notStarted = MONTHS.indexOf(evName) >= 0 && MONTHS.indexOf(evName) < startMonthIdx(s);
         tstatus = ontimeT
-          ? '<span class="b b-paid">✅ น้อง ' + s.nick + ' จ่ายเดือน ' + prevName + ' ตรง → ครูได้โบนัส ฿100 (ระบบเงินเดือน)</span>'
-          : '<span class="b" style="background:#FEE2E2;color:#991B1B">น้อง ' + s.nick + ' ยังไม่จ่าย/ช้า เดือน ' + prevName + '</span>';
+          ? '<span class="b b-paid">✅ น้อง ' + s.nick + ' จ่ายเดือน ' + evName + ' แล้ว → ครูได้โบนัส ฿100 ในสลิปเงินเดือน ' + evName + '</span>'
+          : notStarted
+            ? '<span class="b b-info">น้อง ' + s.nick + ' เริ่มเรียนเดือน ' + (s.startMonth||'') + '</span>'
+            : (curName
+                ? '<span class="b" style="background:#FEF3C7;color:#92400E">น้อง ' + s.nick + ' ยังไม่จ่ายเดือน ' + evName + ' (จ่ายภายในสิ้นเดือน ครูได้โบนัส ฿100)</span>'
+                : '<span class="b" style="background:#FEE2E2;color:#991B1B">น้อง ' + s.nick + ' ไม่ได้จ่ายเดือน ' + evName + ' ตรงเวลา</span>');
       }
       rows += '<tr><td style="' + tdS + '"><span class="lnk" onclick="openDetail(' + s.id + ')">' + s.nick + '</span> · ' + s.cls + '</td>' +
         '<td style="' + tdS + '">👩‍🏫 ' + s.referrerName + ' <span class="b" style="background:#EDE9FE;color:#5B21B6">ครู</span></td>' +
@@ -5934,7 +5942,7 @@ function renderReferral(){
       '<td style="' + tdS + '">' + status + '</td></tr>';
   });
   box.innerHTML = '<table style="width:100%;border-collapse:collapse">' +
-    '<tr><th style="' + tdS + ';text-align:left;color:#6B7280">เด็กใหม่ที่ถูกแนะนำ</th><th style="' + tdS + ';text-align:left;color:#6B7280">ผู้แนะนำ</th><th style="' + tdS + ';text-align:left;color:#6B7280">สถานะสิทธิ์' + (prevName ? ' (ประเมินเดือน ' + prevName + ')' : '') + '</th></tr>' + rows + '</table>' +
+    '<tr><th style="' + tdS + ';text-align:left;color:#6B7280">เด็กใหม่ที่ถูกแนะนำ</th><th style="' + tdS + ';text-align:left;color:#6B7280">ผู้แนะนำ</th><th style="' + tdS + ';text-align:left;color:#6B7280">สถานะสิทธิ์' + (prevName ? ' (ผู้ปกครอง: ประเมินเดือน ' + prevName + ((MONTHS[MONTH_NUMS.indexOf(now.getMonth()+1)]) ? ' · ครู: เดือน ' + MONTHS[MONTH_NUMS.indexOf(now.getMonth()+1)] : '') + ')' : '') + '</th></tr>' + rows + '</table>' +
     '<div style="font-size:11.5px;color:#9CA3AF;margin-top:8px">💡 เครดิตสะสม: ทุกเดือนที่น้องใหม่จ่ายค่าเทอมตรงเดือน = +100 · เวลาผู้แนะนำมาจ่ายค่าเทอม ระบบจะโชว์ "เครดิตคงเหลือ" ให้หักจากใบเสร็จ (กรอกยอดเองได้ · ส่วนที่เหลือสะสมต่อ)</div>';
 }
 function copyMonthSummary(){

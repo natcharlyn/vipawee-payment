@@ -93,6 +93,15 @@ function lines(s){
   });
   return h;
 }
+// ยอดโอนคืน: งวดปิดแล้ว = ยอดที่บันทึกไว้ · งวดเปิดอยู่ = คิดแบบเดียวกับระบบเงินเดือน (ปกติ: ยอดรัฐ − สุทธิ · ตายตัว: ยอดตายตัว + หักอื่นๆ)
+function refundOf(s){
+  if(!s.has_refund)return {amt:0};
+  if((D.closed||[]).indexOf(s.month)>=0)return {amt:Number(s.refund_due||0)};
+  const oth=Number((s.items||{}).otherDeduct||0);
+  if(D.rule==='none')return {amt:0};
+  if(D.rule==='fixed'){const r=Number(D.ramt||0);return {amt:r+oth,why:oth?'ตายตัว '+f(r)+' + หักอื่นๆ '+f(oth):''};}
+  return {amt:Math.max(0,Number(s.state_amount||0)-Number(s.net||0))};
+}
 function render(){
   const a=document.getElementById('app');
   let h=`<div class="who">${esc(D.name)}</div><div class="pos">${esc(D.position||'')}</div>`;
@@ -104,8 +113,9 @@ function render(){
     h+=`<div style="font-size:13px;color:var(--mute);margin:8px 0 4px">งวด ${ml(s.month)} · ${s.note==='เงินสด'?'💵 รับเงินสด':'🏦 โอนเข้าบัญชี'+(D.acc4?' ••••'+esc(D.acc4):'')}</div>`;
     h+=lines(s);
     h+=`<div class="net"><span>รับสุทธิ</span><b>฿${f(s.net)}</b></div>`;
-    if(Number(s.refund_due||0)>0){const A=D.refund_account||{};
-      h+=`<div class="refund">🔸 งวดนี้มียอดต้องโอนคืน <b>฿${f(s.refund_due)}</b>${s.refund_status==='โอนแล้ว'?' · <b>โอนแล้ว ✓</b>':''}${A.no?'<br>โอนเข้า: '+esc(A.bank||'')+' '+esc(A.no)+(A.name?' ('+esc(A.name)+')':''):''}</div>`;}
+    const RF=refundOf(s);
+    if(RF.amt>0){const A=D.refund_account||{};
+      h+=`<div class="refund">🔸 งวดนี้มียอดต้องโอนคืน <b>฿${f(RF.amt)}</b>${RF.why?' <span style="font-size:12.5px">('+RF.why+')</span>':''}${s.refund_status==='โอนแล้ว'?' · <b>โอนแล้ว ✓</b>':''}${A.no?'<br>โอนเข้า: '+esc(A.bank||'')+' '+esc(A.no)+(A.name?' ('+esc(A.name)+')':''):''}</div>`;}
   }
   h+=`<button class="out" onclick="location.reload()">ออก</button>`;
   a.innerHTML=h;

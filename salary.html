@@ -459,10 +459,11 @@ function negBannerHTML(arr){const L=negOf(arr);if(!L.length)return '';
   return `<div class="tip" style="background:#FEF2F2;border:1.5px solid #FCA5A5;color:#991B1B">⚠ <b>ยอดหักเกินเงินเดือน ${L.length} คน</b> — ระบบจ่ายเป็น <b>฿0</b> ให้ (ไม่ติดลบ): `
     +L.map(x=>`${esc(x.n)} เกิน ฿${f(x.short)}`).join(' · ')
     +` <br>💡 แนะนำ: ลดยอด <b>หักมัดจำ</b> เดือนนี้ลง (ส่วนที่เหลือจะไปหักเดือนหน้าเอง) หรือตรวจว่ากรอกยอดหักถูกไหม</div>`;}
+function fixedOther(s){const e=ent(s);return e?Number(e.items.otherDeduct||0):0;}
 function refundAmt(s){
   if(isClosed()&&REFUNDS[s.id])return Number(REFUNDS[s.id].due||0);
   if(s.rule==='none')return 0;
-  if(s.rule==='fixed')return s.ramt||0;
+  if(s.rule==='fixed')return (s.ramt||0)+fixedOther(s); // 29 ธ.ค. 69: ตายตัว + หักอื่นๆ (ค่าสมาคม/เสื้อ ฯลฯ) · มาสาย/ลา/ขาด ไม่บวก
   const r=REFUNDS[s.id];if(!r)return 0;
   return Math.max(0,(r.rate||0)-net(s));
 }
@@ -875,7 +876,7 @@ function renderRefund(){
       <div class="stat refund"><div class="lab">รวมรอรับคืนเดือนนี้</div><div class="val">฿${f(paidAmt+pendAmt+waitAmt)}</div></div></div>
     <div class="panel"><table><thead><tr><th>ชื่อ</th><th>กฎ</th><th class="num">รับสุทธิ</th><th class="num">โอนตามรัฐ<span class="yellow-tag">กรอก</span></th><th class="num">ต้องโอนคืน</th><th>สถานะ</th></tr></thead><tbody>`;
   refPeople().forEach(s=>{const r=REFUNDS[s.id]||{};const amt=refundAmt(s);
-    const ruleTag=s.rule==='fixed'?`<span class="blue-tag">ตายตัว ฿${f(s.ramt)}</span>`:(s.rule==='none'?'<span style="color:#9CA3AF">ไม่มี</span>':'<span class="mint-tag">17,605−สุทธิ</span>');
+    const ruleTag=s.rule==='fixed'?`<span class="blue-tag">ตายตัว ฿${f(s.ramt)}${fixedOther(s)?' + หักอื่นๆ ฿'+f(fixedOther(s)):''}</span>`:(s.rule==='none'?'<span style="color:#9CA3AF">ไม่มี</span>':'<span class="mint-tag">17,605−สุทธิ</span>');
     h+=`<tr><td>${s.n}</td><td>${ruleTag}</td><td class="num">฿${f(net(s))}</td>
       <td class="num">${s.rule==='fixed'?'<span style="color:#9CA3AF">—</span>':`<input type="number" ${dis} value="${r.rate||0}" style="width:110px;text-align:right;padding:6px 8px;border:2px solid var(--yellowbd);background:var(--yellow);border-radius:8px;font-family:inherit;font-weight:600" onchange="setRate(${s.id},this.value)">`}</td>
       <td class="num" id="rf_${s.id}" style="color:var(--purple);font-weight:800">฿${f(amt)}</td>
@@ -954,7 +955,7 @@ function drawLine(){const s=STAFF.find(x=>x.id==+document.getElementById('lineSe
       const src = bonusSrcMonthName(it);
       msg += `\n\n🤝 โบนัสเพื่อนบ้านชวนเรียน +฿${f(refB)}\n• น้องที่ครูแนะนำ ${nKid} คน จ่ายค่าเทอม${src?'เดือน '+src:''} ตรงเวลา\n(รวมอยู่ในเงินเดือนเดือนนี้แล้วค่ะ)\nขอบคุณที่ช่วยแนะนำน้องมาเรียนนะคะ 🙏`;
     }
-    if(r>0) msg += `\n\n🔸 เดือนนี้มียอดต้องโอนคืน ฿${f(r)}\nโอนเข้า: ${A.bank} ${A.no} (${A.name})\nโอนแล้วส่งสลิปให้ฝ่ายการเงินทาง LINE ได้เลยค่ะ`;
+    if(r>0) msg += `\n\n🔸 เดือนนี้มียอดต้องโอนคืน ฿${f(r)}${s.rule==='fixed'&&fixedOther(s)&&!isClosed()?` (ตายตัว ฿${f(s.ramt)} + หักอื่นๆ ฿${f(fixedOther(s))})`:''}\nโอนเข้า: ${A.bank} ${A.no} (${A.name})\nโอนแล้วส่งสลิปให้ฝ่ายการเงินทาง LINE ได้เลยค่ะ`;
   }
   let groupCard='';
   if(lineMode==='pay'){

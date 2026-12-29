@@ -1103,14 +1103,43 @@ function renderStaff(){
     h+=`<div style="border:1px solid #86EFAC;background:#F0FDF4;border-radius:10px;padding:10px 12px;color:#166534">🟢 ทุกใบประกอบวิชาชีพยังไม่ใกล้หมดอายุ (ภายใน 12 เดือน)</div>`;
   }
   h+=`</div>`;
-  h+=`<div class="etable-wrap"><table class="entry"><thead><tr><th>ชื่อ-สกุล</th><th>กลุ่ม</th><th>ตำแหน่ง</th><th>วุฒิ</th><th>วันบรรจุ</th><th>เลขบัญชี</th><th>ใบวิชาชีพ</th><th>วันหมดอายุ</th><th>กฎโอนคืน</th><th>จัดการ</th></tr></thead><tbody>`;
+  h+=slipReleaseBox();
+  h+=`<div class="etable-wrap"><table class="entry"><thead><tr><th>ชื่อ-สกุล</th><th>กลุ่ม</th><th>ตำแหน่ง</th><th>วุฒิ</th><th>วันบรรจุ</th><th>เลขบัญชี</th><th>ใบวิชาชีพ</th><th>วันหมดอายุ</th><th>กฎโอนคืน</th><th>PIN ดูสลิป</th><th>จัดการ</th></tr></thead><tbody>`;
   STAFF.forEach(s=>{const rz=s.resigned;
     const rule=s.rule==='fixed'?'ตายตัว ฿'+f(s.ramt):(s.rule==='none'?'ไม่มี':'ปกติ');
-    h+=`<tr style="${rz?'opacity:.55;background:#F8FAFC':''}"><td class="nm">${s.n}${rz?' <span style="background:#E2E8F0;color:#475569;padding:1px 6px;border-radius:5px;font-size:11px">🚪 ลาออก '+(s.resignDate||'')+'</span>':''}</td><td>${s.g}</td><td>${s.p}</td><td style="font-size:12px">${s.deg||'—'}</td><td style="white-space:nowrap">${s.start||'—'}</td><td style="white-space:nowrap">${acc4(s.acc)}</td><td style="font-size:12px">${s.lic||'—'}</td><td>${licBadge(s.exp)}</td><td style="font-size:12px">${rule}</td><td style="white-space:nowrap">${rz?`<button class="btn btn-sm" onclick="restoreStaff(${s.id})">↩ กู้คืน</button>`:`<button class="btn btn-sm" onclick="openEditStaff(${s.id})">✏️</button> <button class="btn btn-sm btn-danger" onclick="resignStaff(${s.id})">🚪 ลาออก</button>`}</td></tr>`;});
+    h+=`<tr style="${rz?'opacity:.55;background:#F8FAFC':''}"><td class="nm">${s.n}${rz?' <span style="background:#E2E8F0;color:#475569;padding:1px 6px;border-radius:5px;font-size:11px">🚪 ลาออก '+(s.resignDate||'')+'</span>':''}</td><td>${s.g}</td><td>${s.p}</td><td style="font-size:12px">${s.deg||'—'}</td><td style="white-space:nowrap">${s.start||'—'}</td><td style="white-space:nowrap">${acc4(s.acc)}</td><td style="font-size:12px">${s.lic||'—'}</td><td>${licBadge(s.exp)}</td><td style="font-size:12px">${rule}</td><td style="white-space:nowrap">${rz?'—':`<span id="pinv-${s.id}" style="font-family:monospace;letter-spacing:2px">••••••</span> <button class="btn btn-sm" title="ดู/ซ่อน PIN" onclick="togglePin(${s.id})">👁</button> <button class="btn btn-sm" title="สุ่ม PIN ใหม่" onclick="regenPin(${s.id})">🔄</button>`}</td><td style="white-space:nowrap">${rz?`<button class="btn btn-sm" onclick="restoreStaff(${s.id})">↩ กู้คืน</button>`:`<button class="btn btn-sm" onclick="openEditStaff(${s.id})">✏️</button> <button class="btn btn-sm btn-danger" onclick="resignStaff(${s.id})">🚪 ลาออก</button>`}</td></tr>`;});
   const rzc=STAFF.filter(s=>s.resigned).length;
   h+=`</tbody></table></div><div style="margin-top:8px;color:#475569">ทำงานอยู่ <b>${STAFF.length-rzc}</b> คน${rzc?` · ลาออก <b>${rzc}</b> คน`:''}</div>`;
   document.getElementById('content').innerHTML=h;
 }
+// ===== 29 ธ.ค. 69: ครูดูสลิปเองด้วย PIN (slip.html) · เปิด/ปิดงวด + ดู PIN =====
+const SLIP_URL='https://natcharlyn.github.io/vipawee-payment/slip.html';
+let SLIP_REL=null;
+function togglePin(id){const s=STAFF.find(x=>x.id==id),el=document.getElementById('pinv-'+id);if(!s||!el)return;el.textContent=el.textContent.indexOf('•')>=0?(s.pin||'ไม่มี'):'••••••';}
+async function loadSlipRel(){try{const r=await sb.from('payroll_slip_release').select('month,released_at').order('month');SLIP_REL=r.error?[]:(r.data||[]);}catch(e){SLIP_REL=[];}}
+function slipReleaseBox(){
+  if(SLIP_REL===null){loadSlipRel().then(()=>{if(curPage==='staff')renderStaff();});return '';}
+  const on=SLIP_REL.some(r=>r.month===MONTH);
+  const list=SLIP_REL.map(r=>monthLabel(r.month)).join(' · ')||'ยังไม่เปิดงวดไหน';
+  return `<div style="border:1.5px solid #99F6E4;background:#F0FDFA;border-radius:12px;padding:13px 15px;margin-bottom:14px">
+    <div style="font-weight:800;margin-bottom:4px">📲 สลิปให้ครูดูเอง (ใส่ PIN)</div>
+    <div style="font-size:13px;color:#475569;margin-bottom:9px">ลิงก์: <a href="${SLIP_URL}" target="_blank">${SLIP_URL}</a> · งวดที่ครูดูได้: <b>${list}</b></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      ${on?`<span style="color:#15803D;font-weight:700">✅ งวด ${monthLabel(MONTH)} เปิดให้ครูดูแล้ว</span><button class="btn btn-sm" onclick="setSlipRelease(false)">🙈 ปิดงวดนี้ (ครูไม่เห็น)</button>`
+          :`<button class="btn btn-primary" onclick="setSlipRelease(true)">📢 เปิดให้ครูดูสลิปงวด ${monthLabel(MONTH)}</button>`}
+      <button class="btn btn-sm" onclick="copySlipMsg()">📋 คัดลอกข้อความส่งกลุ่ม</button>
+    </div>
+    <div style="font-size:12px;color:#64748B;margin-top:7px">เปลี่ยนงวดที่มุมขวาบนก่อน แล้วกดเปิด · ครูเห็นเฉพาะของตัวเอง · ดู PIN ที่ปุ่ม 👁 ในตาราง · ครูลืม PIN กด 🔄 สุ่มใหม่</div></div>`;
+}
+async function setSlipRelease(on){
+  if(on&&!confirm('เปิดให้ครูดูสลิปงวด '+monthLabel(MONTH)+'?\n\nครูที่มี PIN จะเห็นตัวเลขของตัวเองทันที'))return;
+  if(!on&&!confirm('ปิดสลิปงวด '+monthLabel(MONTH)+'? ครูจะไม่เห็นงวดนี้'))return;
+  const r=on?await sb.from('payroll_slip_release').upsert({month:MONTH,released_by:'ครูแนท'},{onConflict:'month'}):await sb.from('payroll_slip_release').delete().eq('month',MONTH);
+  if(r.error){toast('⚠ ไม่สำเร็จ: '+r.error.message);return;}
+  await loadSlipRel();renderStaff();toast(on?'📢 เปิดสลิปงวด '+monthLabel(MONTH)+' แล้ว ✓':'ปิดสลิปงวดนี้แล้ว');
+}
+function copySlipMsg(){const msg='💰 เงินเดือนงวด '+monthLabel(MONTH)+' เข้าแล้วค่ะ\nดูสลิปของตัวเองได้ที่ 👇\n'+SLIP_URL+'\nใส่ PIN ของตัวเอง (ห้ามบอก PIN ให้คนอื่นนะคะ) 🙏';
+  navigator.clipboard.writeText(msg).then(()=>toast('📋 คัดลอกข้อความแล้ว วางในกลุ่มไลน์ได้เลย ✓'));}
 function openAddStaff(){staffForm={mode:'add',data:{g:'ครู',p:'ครู',rule:'normal',ramt:0,base:0,dep:10000}};renderStaff();}
 function openEditStaff(id){const s=STAFF.find(x=>x.id==id);staffForm={mode:'edit',id,data:{n:s.n,g:s.g,p:s.p,acc:s.acc,base:s.base,rule:s.rule,ramt:s.ramt,deg:s.deg,start:s.start,lic:s.lic,exp:s.exp,dep:s.depT,pin:s.pin}};renderStaff();}
 function sfDepDefault(g){const e=document.getElementById('sf_dep');if(e&&staffForm&&staffForm.mode==='add')e.value=(g==='พี่เลี้ยง'?5000:10000);}

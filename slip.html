@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>สลิปเงินเดือนของฉัน · โรงเรียนอนุบาลวิภาวี</title>
+<link rel="icon" href="icon-salary.png">
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{--navy:#13294B;--teal:#0E7C86;--line:#E2E8F0;--mute:#64748B;--red:#DC2626;--green:#15803D}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Sarabun',sans-serif;background:#F1F5F9;color:#1E293B;min-height:100vh;padding:20px 14px 40px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:18px;max-width:440px;margin:0 auto;overflow:hidden}
+  .top{background:var(--navy);color:#fff;padding:20px;text-align:center}
+  .top .t{font-size:19px;font-weight:800}.top .s{font-size:13px;color:#cbd8ea;margin-top:2px}
+  .pad{padding:22px 20px}
+  label{display:block;font-size:14px;color:var(--mute);margin-bottom:8px;text-align:center}
+  .pin{width:100%;font-size:30px;letter-spacing:12px;text-align:center;padding:12px;border:2px solid var(--line);border-radius:12px;font-family:inherit}
+  .pin:focus{outline:none;border-color:var(--teal)}
+  .btn{width:100%;margin-top:14px;background:var(--navy);color:#fff;border:none;border-radius:12px;padding:14px;font-size:17px;font-weight:700;font-family:inherit}
+  .btn:disabled{opacity:.6}
+  .err{color:var(--red);font-weight:600;font-size:14px;text-align:center;margin-top:10px;min-height:20px}
+  .hint{font-size:12.5px;color:#94A3B8;text-align:center;margin-top:12px;line-height:1.6}
+  .who{font-size:18px;font-weight:800}.pos{font-size:13px;color:var(--mute)}
+  .months{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 4px}
+  .mbtn{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-family:inherit;font-size:13.5px;font-weight:700;color:var(--navy)}
+  .mbtn.on{background:var(--teal);border-color:var(--teal);color:#fff}
+  .row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:15px}
+  .row .r{white-space:nowrap;font-weight:600}
+  .minus .r{color:var(--red)}.plus .r{color:var(--green)}
+  .sub{font-size:12.5px;color:var(--mute);margin-top:-4px;padding-bottom:6px;border-bottom:1px dashed var(--line)}
+  .net{background:#EAF7EF;border-radius:12px;padding:14px 16px;margin-top:14px;display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:700}
+  .net b{color:var(--green);font-size:24px}
+  .refund{background:#F5F3FF;border:1px solid #DDD6FE;border-radius:12px;padding:12px 14px;margin-top:12px;font-size:14px;line-height:1.6;color:#4C1D95}
+  .none{background:#FFFBEB;border:1px solid #FDE68A;border-radius:12px;padding:14px;font-size:14.5px;color:#92400E;text-align:center;margin-top:14px;line-height:1.6}
+  .out{display:block;margin:16px auto 0;background:none;border:1px solid var(--line);border-radius:10px;padding:8px 16px;font-family:inherit;color:var(--mute);font-size:14px}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="top"><div class="t">🧾 สลิปเงินเดือนของฉัน</div><div class="s">โรงเรียนอนุบาลวิภาวี</div></div>
+  <div class="pad" id="app">
+    <label for="pin">ใส่ PIN ของคุณครู</label>
+    <input id="pin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off">
+    <button class="btn" id="go" onclick="login()">ดูสลิป</button>
+    <div class="err" id="err" aria-live="polite"></div>
+    <div class="hint">🔒 เห็นได้เฉพาะสลิปของตัวเอง · ห้ามบอก PIN ให้คนอื่น<br>ลืม PIN ติดต่อครูแนท</div>
+  </div>
+</div>
+<script>
+const sb = window.supabase.createClient('https://npeithnldwlxablzqnlk.supabase.co','sb_publishable_4XkPqQEtVClyu03d3pGPjw_0WIsZde0',{auth:{persistSession:false,autoRefreshToken:false}});
+const THM=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+const f=n=>Number(n||0).toLocaleString('th-TH');
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ml=m=>{const [y,mm]=String(m).split('-');return THM[+mm-1]+' '+y;};
+let D=null, cur=0;
+document.getElementById('pin').addEventListener('keydown',e=>{if(e.key==='Enter')login();});
+document.getElementById('pin').addEventListener('input',()=>{document.getElementById('err').textContent='';});
+async function login(){
+  const p=document.getElementById('pin').value.trim(), er=document.getElementById('err'), b=document.getElementById('go');
+  if(!/^[0-9]{4,8}$/.test(p)){er.textContent='ใส่ PIN เป็นตัวเลขค่ะ';return;}
+  b.disabled=true;b.textContent='กำลังเปิด…';
+  try{
+    const {data,error}=await sb.rpc('get_my_slips',{p_pin:p});
+    if(error)throw error;
+    if(data&&data.error==='locked'){er.textContent='ใส่ผิดหลายครั้ง ระบบล็อกชั่วคราว ลองใหม่อีก 15 นาทีค่ะ';return;}
+    if(!data||data.error){er.textContent='PIN ไม่ถูกต้องค่ะ';return;}
+    D=data;cur=0;render();
+  }catch(e){er.textContent='เชื่อมต่อไม่ได้ ลองใหม่อีกครั้งค่ะ';}
+  finally{b.disabled=false;b.textContent='ดูสลิป';}
+}
+// คอลัมน์แบบเดียวกับระบบเงินเดือน (salary.html): กลุ่มที่ไม่มีช่องมัดจำ/ขาด ระบบเติมให้เสมอ
+function defaultCols(){return [{key:'base',name:'เงินเดือน',type:'add'},{key:'add',name:'เพิ่ม(อื่นๆ)',type:'add'},{key:'bonus',name:'โบนัสชวนเรียน',type:'add'},{key:'sso',name:'ประกันสังคม',type:'deduct'},{key:'deposit',name:'หักมัดจำ',type:'deduct'},{key:'late',name:'หักมาสาย',type:'deduct'},{key:'leaveDays',name:'หักลา (วัน)',type:'deduct',special:'leave'},{key:'absentDays',name:'ขาด',type:'deduct',special:'absent'},{key:'otherDeduct',name:'หักอื่นๆ',type:'deduct'}];}
+function colsOf(g){
+  const C=(((D.cols||{})[g])||defaultCols()).slice();
+  if(!C.find(c=>c.key==='deposit'))C.splice(Math.min(4,C.length),0,{key:'deposit',name:'หักมัดจำ',type:'deduct'});
+  if(!C.find(c=>c.key==='absentDays')){const li=C.findIndex(c=>c.key==='leaveDays');C.splice(li>=0?li+1:C.length,0,{key:'absentDays',name:'ขาด',type:'deduct',special:'absent'});}
+  return C;
+}
+function lines(s){
+  const cols=colsOf(s.group), it=s.items||{};
+  const absRate=String(s.month)>='2569-10'?300:0;
+  let h='',g=0;
+  cols.filter(c=>c.type==='add').forEach(c=>{const v=Number(it[c.key]||0);g+=v;if(v)h+=`<div class="row ${c.key==='base'?'':'plus'}"><span>${esc(c.name)}</span><span class="r">${c.key==='base'?'':'+'}${f(v)}</span></div>`;});
+  h+=`<div class="row"><span><b>รวมรับ</b></span><span class="r">฿${f(g)}</span></div>`;
+  cols.filter(c=>c.type==='deduct').forEach(c=>{
+    const q=Number(it[c.key]||0); const v=c.special==='leave'?q*100:c.special==='absent'?q*absRate:q; if(!v)return;
+    const det=c.special==='leave'?' '+q+' วัน':c.special==='absent'?' '+q+' วัน':'';
+    h+=`<div class="row minus"><span>${esc(c.name)}${det}</span><span class="r">−${f(v)}</span></div>`;
+    if(c.special==='leave'&&it.leaveNote)h+=`<div class="sub">${esc(it.leaveNote)}</div>`;
+    if(c.key==='otherDeduct'&&it.otherNote)h+=`<div class="sub">${esc(it.otherNote)}</div>`;
+  });
+  return h;
+}
+function render(){
+  const a=document.getElementById('app');
+  let h=`<div class="who">${esc(D.name)}</div><div class="pos">${esc(D.position||'')}</div>`;
+  const S=D.slips||[];
+  if(!S.length){h+=`<div class="none">ยังไม่มีสลิปที่เปิดให้ดูค่ะ<br>รอครูแนทแจ้งในกลุ่มไลน์เมื่อเงินเดือนออกนะคะ</div>`;}
+  else{
+    h+=`<div class="months">`+S.map((s,i)=>`<button class="mbtn ${i===cur?'on':''}" onclick="cur=${i};render()">${ml(s.month)}</button>`).join('')+`</div>`;
+    const s=S[cur];
+    h+=`<div style="font-size:13px;color:var(--mute);margin:8px 0 4px">งวด ${ml(s.month)} · ${s.note==='เงินสด'?'💵 รับเงินสด':'🏦 โอนเข้าบัญชี'+(D.acc4?' ••••'+esc(D.acc4):'')}</div>`;
+    h+=lines(s);
+    h+=`<div class="net"><span>รับสุทธิ</span><b>฿${f(s.net)}</b></div>`;
+    if(Number(s.refund_due||0)>0){const A=D.refund_account||{};
+      h+=`<div class="refund">🔸 งวดนี้มียอดต้องโอนคืน <b>฿${f(s.refund_due)}</b>${s.refund_status==='โอนแล้ว'?' · <b>โอนแล้ว ✓</b>':''}${A.no?'<br>โอนเข้า: '+esc(A.bank||'')+' '+esc(A.no)+(A.name?' ('+esc(A.name)+')':''):''}</div>`;}
+  }
+  h+=`<button class="out" onclick="location.reload()">ออก</button>`;
+  a.innerHTML=h;
+}
+</script>
+</body>
+</html>
